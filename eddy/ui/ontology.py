@@ -79,6 +79,10 @@ from eddy.core.exporters.metadata import (
     AnnotationsOverridingDialog,
     CsvTemplateExporter,
     XlsxTemplateExporter,
+    CsvTagTemplateExporter,
+    XlsxTagTemplateExporter,
+    CsvTaggedEntityTemplateExporter,
+    XlsxTaggedEntityTemplateExporter,
 )
 from eddy.core.functions.fsystem import fexists
 from eddy.core.functions.misc import first
@@ -658,6 +662,17 @@ class OntologyManagerDialog(QtWidgets.QDialog, HasWidgetSystem):
         connect(importTaggedEntitiesBtn.clicked, self.importTaggedEntities)
         self.addWidget(importTaggedEntitiesBtn)
 
+        generateTagTemplateBtn = QtWidgets.QPushButton('Generate Template', objectName='generate_tag_template_button')
+        connect(generateTagTemplateBtn.clicked, self.generateTagTemplate)
+        self.addWidget(generateTagTemplateBtn)
+
+        generateEntitiesTemplateBtn = QtWidgets.QPushButton(
+            'Generate Entities Template',
+            objectName='generate_entities_template_button',
+        )
+        connect(generateEntitiesTemplateBtn.clicked, self.generateEntitiesTemplate)
+        self.addWidget(generateEntitiesTemplateBtn)
+
         boxlayout = QtWidgets.QHBoxLayout()
         boxlayout.setAlignment(QtCore.Qt.AlignCenter)
         boxlayout.addWidget(self.widget('import_tags_button'))
@@ -669,10 +684,22 @@ class OntologyManagerDialog(QtWidgets.QDialog, HasWidgetSystem):
         groupbox.setLayout(formlayout)
         self.addWidget(groupbox)
 
+        boxlayout2 = QtWidgets.QHBoxLayout()
+        boxlayout2.setAlignment(QtCore.Qt.AlignCenter)
+        boxlayout2.addWidget(self.widget('generate_tag_template_button'))
+        boxlayout2.addWidget(self.widget('generate_entities_template_button'))
+
+        formlayout2 = QtWidgets.QFormLayout()
+        formlayout2.addRow(boxlayout2)
+        groupbox2 = QtWidgets.QGroupBox('Generate/Export Template', self, objectName='tags_export_group_widget')
+        groupbox2.setLayout(formlayout2)
+        self.addWidget(groupbox2)
+
         layout = QtWidgets.QVBoxLayout()
         layout.setAlignment(QtCore.Qt.AlignTop)
         layout.addWidget(self.widget('tags_group_widget'), 0, QtCore.Qt.AlignTop)
         layout.addWidget(self.widget('tags_import_group_widget'), 1, QtCore.Qt.AlignTop)
+        layout.addWidget(self.widget('tags_export_group_widget'), 2, QtCore.Qt.AlignTop)
 
         widget = QtWidgets.QWidget()
         widget.setLayout(layout)
@@ -2500,6 +2527,75 @@ class OntologyManagerDialog(QtWidgets.QDialog, HasWidgetSystem):
                     parent=self,
                 )
                 msgBox.exec_()
+
+    @QtCore.pyqtSlot()
+    @QtCore.pyqtSlot()
+    def generateTagTemplate(self):
+        session = self.session
+        dialog = FileDialog(session)
+        dialog.setAcceptMode(QtWidgets.QFileDialog.AcceptSave)
+        dialog.setFileMode(QtWidgets.QFileDialog.AnyFile)
+        filters = ['Comma-separated values (*.csv)', 'Excel Spreadsheet (*.xlsx)']
+        dialog.setNameFilters(sorted(filters))
+        dialog.selectFile(session.project.name)
+        dialog.selectNameFilter(File.Csv.value)
+        if dialog.exec_():
+            filetype = File.valueOf(dialog.selectedNameFilter())
+            try:
+                path = expandPath(first(dialog.selectedFiles()))
+                try:
+                    if filetype == File.Csv:
+                        worker = CsvTagTemplateExporter(session.project, session)
+                    if filetype == File.Xlsx:
+                        worker = XlsxTagTemplateExporter(session.project, session)
+                except ValueError as e:
+                    print(e)
+                worker.run(path)
+                if fexists(expandPath(first(dialog.selectedFiles()))):
+                    session.addNotification("""
+                    Tags template export completed: <br><br>
+                    <b><a href=file:{0}>{1}</a></b>
+                    """.format(expandPath(first(dialog.selectedFiles())), 'Open File'))
+            except Exception as e:
+                LOGGER.error('error during tags template export: {}', e)
+                session.addNotification("""
+                <b><font color="#7E0B17">ERROR</font></b>:
+                Could not complete the export, see the System Log for details.
+                """)
+
+    @QtCore.pyqtSlot()
+    def generateEntitiesTemplate(self):
+        session = self.session
+        dialog = FileDialog(session)
+        dialog.setAcceptMode(QtWidgets.QFileDialog.AcceptSave)
+        dialog.setFileMode(QtWidgets.QFileDialog.AnyFile)
+        filters = ['Comma-separated values (*.csv)', 'Excel Spreadsheet (*.xlsx)']
+        dialog.setNameFilters(sorted(filters))
+        dialog.selectFile(session.project.name)
+        dialog.selectNameFilter(File.Csv.value)
+        if dialog.exec_():
+            filetype = File.valueOf(dialog.selectedNameFilter())
+            try:
+                path = expandPath(first(dialog.selectedFiles()))
+                try:
+                    if filetype == File.Csv:
+                        worker = CsvTaggedEntityTemplateExporter(session.project, session)
+                    if filetype == File.Xlsx:
+                        worker = XlsxTaggedEntityTemplateExporter(session.project, session)
+                except ValueError as e:
+                    print(e)
+                worker.run(path)
+                if fexists(expandPath(first(dialog.selectedFiles()))):
+                    session.addNotification("""
+                    Tagged entities template export completed: <br><br>
+                    <b><a href=file:{0}>{1}</a></b>
+                    """.format(expandPath(first(dialog.selectedFiles())), 'Open File'))
+            except Exception as e:
+                LOGGER.error('error during tagged entities template export: {}', e)
+                session.addNotification("""
+                <b><font color="#7E0B17">ERROR</font></b>:
+                Could not complete the export, see the System Log for details.
+                """)
 
     def resolvePrefix(self, prefixStr):
         prefixLimit = prefixStr.find(':')

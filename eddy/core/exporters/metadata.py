@@ -552,6 +552,290 @@ class XlsxTemplateExporter(AbstractTemplateExporter):
             openPath(path)
 
 
+class AbstractTagTemplateExporter(AbstractProjectExporter):
+    """
+    Abstract base class for exporting tag templates.
+    """
+    __metaclass__ = ABCMeta
+
+    def __init__(self, project, session, **kwargs: Any):
+        """
+        Initialize the Tag Template exporter.
+        :type project: Project
+        :type session: Session
+        """
+        super().__init__(project, session)
+
+    @classmethod
+    @abstractmethod
+    def filetype(cls):
+        """
+        Returns the type of the file that will be used for the export.
+        :return: File
+        """
+        pass
+
+    def dataHeader(self) -> List[str]:
+        """
+        Returns a list containing the tag template column names.
+        """
+        return ['name', 'category', 'description']
+
+    def data(self):
+        """
+        Returns tag data for export.
+        """
+        rows = []
+        tags = sorted(self.project.getTags(), key=lambda tag: tag.name.lower())
+        
+        def collectTags(tag, path=''):
+            current_path = tag.name if not path else path + '>>' + tag.name
+            rows.append({
+                'name': tag.name,
+                'category': path,
+                'description': tag.description or '',
+            })
+            for child in sorted(tag.children, key=lambda t: t.name.lower()):
+                collectTags(child, current_path)
+        
+        for root_tag in sorted([t for t in tags if not t.parent], key=lambda tag: tag.name.lower()):
+            collectTags(root_tag)
+        
+        return rows
+
+    @abstractmethod
+    def run(self, path: str) -> None:
+        """
+        Perform the export.
+        """
+        pass
+
+
+class CsvTagTemplateExporter(AbstractTagTemplateExporter):
+
+    @classmethod
+    def filetype(cls) -> File:
+        """
+        Returns the type of the file that will be used for the export.
+        """
+        return File.Csv
+
+    def run(self, path: str) -> None:
+        """
+        Perform CSV file generation.
+        """
+        LOGGER.info('Exporting tag template %s to CSV file: %s', self.project.name, path)
+
+        buffer = io.StringIO()
+        writer = csv.writer(buffer, delimiter=',', quotechar='"', quoting=csv.QUOTE_ALL)
+        writer.writerow(self.dataHeader())
+
+        data = self.data()
+        writer.writerows(map(lambda row: row.values(), data))
+        fwrite(buffer.getvalue(), path, newline='')
+
+
+class XlsxTagTemplateExporter(AbstractTagTemplateExporter):
+    """
+    Export tag template to Excel 2007+ .xlsx format.
+    """
+
+    @classmethod
+    def filetype(cls) -> File:
+        """
+        Returns the type of the file that will be used for the export.
+        """
+        return File.Xlsx
+
+    def run(self, path: str) -> None:
+        """
+        Perform Xlsx file generation.
+        """
+        LOGGER.info('Exporting tag template %s to XLSX file: %s', self.project.name, path)
+
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.title = 'Tags'
+        bodyFont = copy(DEFAULT_FONT)
+        headFont = copy(bodyFont)
+        headFont.bold = True
+        alignment = Alignment(vertical='center', wrapText=True)
+        headStyle = NamedStyle(name='head', font=headFont, alignment=alignment)
+        bodyStyle = NamedStyle(name='body', font=bodyFont, alignment=alignment)
+        
+        # HEADER ROW
+        for j, title in enumerate(self.dataHeader(), start=1):
+            worksheet.cell(row=1, column=j, value=title).style = headStyle
+        worksheet.freeze_panes = 'A2'
+        
+        # DATA ROWS
+        data = self.data()
+        if data:
+            for i, row in enumerate(data, start=2):
+                for j, value in enumerate(row.values(), start=1):
+                    worksheet.cell(row=i, column=j, value=str(value)).style = bodyStyle
+        
+        # AUTOFIT COLUMN WIDTHS
+        for j, key in enumerate(self.dataHeader(), start=1):
+            def maxlen(s): return max(map(len, str(s).split('\n')))
+            width = max(len(key), max(map(lambda d: maxlen(d[key]), data)) if data else 0)
+            worksheet.column_dimensions[get_column_letter(j)].width = width
+        
+        workbook.save(path)
+
+
+class AbstractTaggedEntityTemplateExporter(AbstractProjectExporter):
+    """
+    Abstract base class for exporting tagged entity templates.
+    """
+    __metaclass__ = ABCMeta
+
+    def __init__(self, project, session, **kwargs: Any):
+        """
+        Initialize the Tagged Entity Template exporter.
+        :type project: Project
+        :type session: Session
+        """
+        super().__init__(project, session)
+
+    @classmethod
+    @abstractmethod
+    def filetype(cls):
+        """
+        Returns the type of the file that will be used for the export.
+        :return: File
+        """
+        pass
+
+    def dataHeader(self) -> List[str]:
+        """
+        Returns a list containing the tagged entity template column names.
+        """
+        return ['iri', 'category', 'name']
+
+    def data(self):
+        """
+        Returns tagged entity data for export (classes only with optional tags, in native namespace).
+        """
+        rows = []
+        processed = set()
+        
+        # Get the ontology namespace (empty prefix)
+        ontology_namespace = self.project.getEmptyPrefixResolution()
+        
+        # Get all diagrams and their items
+        for diagram in self.project.diagrams():
+            for item in diagram.items():
+                # Include only classes (ConceptNode)
+                if item.type() == Item.ConceptNode:
+                    iri_str = str(item.iri)
+                    if iri_str not in processed:
+                        # Filter only entities in the ontology namespace (check if IRI contains the ontology namespace)
+                        if ontology_namespace and iri_str.startswith(ontology_namespace):
+                            processed.add(iri_str)
+                            
+                            # Get the tag path if any
+                            category = ''
+                            if item.iri.tag:
+                                tag = self.project.findTag(item.iri.tag)
+                                if tag:
+                                    # Build the category path from root to tag
+                                    path_parts = []
+                                    current = tag
+                                    while current:
+                                        path_parts.insert(0, current.name)
+                                        current = current.parent
+                                    category = '>>'.join(path_parts)
+                            
+                            rows.append({
+                                'iri': iri_str,
+                                'category': category,
+                                'name': item.iri.getSimpleName(),
+                            })
+        
+        return sorted(rows, key=lambda i: i['iri'])
+
+    @abstractmethod
+    def run(self, path: str) -> None:
+        """
+        Perform the export.
+        """
+        pass
+
+
+class CsvTaggedEntityTemplateExporter(AbstractTaggedEntityTemplateExporter):
+
+    @classmethod
+    def filetype(cls) -> File:
+        """
+        Returns the type of the file that will be used for the export.
+        """
+        return File.Csv
+
+    def run(self, path: str) -> None:
+        """
+        Perform CSV file generation.
+        """
+        LOGGER.info('Exporting tagged entities template %s to CSV file: %s', self.project.name, path)
+
+        buffer = io.StringIO()
+        writer = csv.writer(buffer, delimiter=',', quotechar='"', quoting=csv.QUOTE_ALL)
+        writer.writerow(self.dataHeader())
+
+        data = self.data()
+        writer.writerows(map(lambda row: row.values(), data))
+        fwrite(buffer.getvalue(), path, newline='')
+
+
+class XlsxTaggedEntityTemplateExporter(AbstractTaggedEntityTemplateExporter):
+    """
+    Export tagged entity template to Excel 2007+ .xlsx format.
+    """
+
+    @classmethod
+    def filetype(cls) -> File:
+        """
+        Returns the type of the file that will be used for the export.
+        """
+        return File.Xlsx
+
+    def run(self, path: str) -> None:
+        """
+        Perform Xlsx file generation.
+        """
+        LOGGER.info('Exporting tagged entities template %s to XLSX file: %s', self.project.name, path)
+
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.title = 'Tagged Entities'
+        bodyFont = copy(DEFAULT_FONT)
+        headFont = copy(bodyFont)
+        headFont.bold = True
+        alignment = Alignment(vertical='center', wrapText=True)
+        headStyle = NamedStyle(name='head', font=headFont, alignment=alignment)
+        bodyStyle = NamedStyle(name='body', font=bodyFont, alignment=alignment)
+        
+        # HEADER ROW
+        for j, title in enumerate(self.dataHeader(), start=1):
+            worksheet.cell(row=1, column=j, value=title).style = headStyle
+        worksheet.freeze_panes = 'A2'
+        
+        # DATA ROWS
+        data = self.data()
+        if data:
+            for i, row in enumerate(data, start=2):
+                for j, value in enumerate(row.values(), start=1):
+                    worksheet.cell(row=i, column=j, value=str(value)).style = bodyStyle
+        
+        # AUTOFIT COLUMN WIDTHS
+        for j, key in enumerate(self.dataHeader(), start=1):
+            def maxlen(s): return max(map(len, str(s).split('\n')))
+            width = max(len(key), max(map(lambda d: maxlen(d[key]), data)) if data else 0)
+            worksheet.column_dimensions[get_column_letter(j)].width = width
+        
+        workbook.save(path)
+
+
 class EntityTypesSelectionDialog(HasWidgetSystem, QtWidgets.QDialog):
     """
     Extends `QtWidgets.QDialog` providing a form for selecting a subset
