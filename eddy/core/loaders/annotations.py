@@ -238,7 +238,7 @@ class CsvLoader(TemplateLoader):
         bp = BusyProgressDialog('Loading Annotations')
         bp.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint)
         with bp:
-            file = open(file)
+            file = open(file, encoding="utf-8", newline="")
             csvreader = csv.reader(file)
             QtCore.QCoreApplication.processEvents()
 
