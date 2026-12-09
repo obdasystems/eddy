@@ -49,6 +49,7 @@ from eddy.core.items.nodes.common.base import (
 )
 from eddy.core.owl import (
     AnnotationAssertion,
+    AnnotationAssertionProperty,
     ImportedOntology,
     IRI,
     IRIRender,
@@ -56,6 +57,23 @@ from eddy.core.owl import (
 from eddy.core.plugin import AbstractPlugin
 from eddy.ui.dock import DockWidget
 from eddy.ui.fields import StringField
+from enum import Enum
+
+
+class AnnotationFilterType(Enum):
+    """Enum for annotation filter types in ontology explorer"""
+    NO_FILTER = 'no_filter'
+    MISSING_LABEL = 'missing_label'
+    MISSING_COMMENT = 'missing_comment'
+    MISSING_TAG = 'missing_tag'
+
+
+class EntityTypeFilter(Enum):
+    """Enum for entity type filters in ontology explorer"""
+    CLASSES = 'classes'
+    OBJECT_PROPERTIES = 'object_properties'
+    DATA_PROPERTIES = 'data_properties'
+    INDIVIDUALS = 'individuals'
 
 
 class OntologyExplorerPlugin(AbstractPlugin):
@@ -217,6 +235,29 @@ class OntologyExplorerWidget(QtWidgets.QWidget):
         self.search.setPlaceholderText('Search...')
         self.search.setToolTip('Search ({})'.format(self.searchShortcut.key().toString(QtGui.QKeySequence.NativeText)))
         self.search.setFixedHeight(30)
+        
+        self.filterButton = QtWidgets.QPushButton(self)
+        self.filterButton.setIcon(QtGui.QIcon(':/icons/18/ic_settings_black'))
+        self.filterButton.setFixedHeight(30)
+        self.filterButton.setFixedWidth(30)
+        self.filterButton.setToolTip('Filter entities by missing annotations')
+        self.filterButton.setFlat(True)
+        
+        self.typeFilterButton = QtWidgets.QPushButton(self)
+        self.typeFilterButton.setIcon(QtGui.QIcon(':/icons/18/ic_folder_open_black'))
+        self.typeFilterButton.setFixedHeight(30)
+        self.typeFilterButton.setFixedWidth(30)
+        self.typeFilterButton.setToolTip('Filter entities by type')
+        self.typeFilterButton.setFlat(True)
+        
+        self.currentFilterType = AnnotationFilterType.NO_FILTER
+        self.entityTypeFilters = {
+            EntityTypeFilter.CLASSES: True,
+            EntityTypeFilter.OBJECT_PROPERTIES: True,
+            EntityTypeFilter.DATA_PROPERTIES: True,
+            EntityTypeFilter.INDIVIDUALS: True,
+        }
+        
         self.model = QtGui.QStandardItemModel(self)
         self.proxy = OntologyExplorerFilterProxyModel(self)
         self.proxy.setDynamicSortFilter(False)
@@ -225,9 +266,16 @@ class OntologyExplorerWidget(QtWidgets.QWidget):
         self.proxy.setSourceModel(self.model)
         self.ontoview = OntologyExplorerView(self)
         self.ontoview.setModel(self.proxy)
+        
+        self.searchLayout = QtWidgets.QHBoxLayout()
+        self.searchLayout.setContentsMargins(0, 0, 0, 0)
+        self.searchLayout.addWidget(self.search)
+        self.searchLayout.addWidget(self.filterButton)
+        self.searchLayout.addWidget(self.typeFilterButton)
+        
         self.mainLayout = QtWidgets.QVBoxLayout(self)
         self.mainLayout.setContentsMargins(0, 0, 0, 0)
-        self.mainLayout.addWidget(self.search)
+        self.mainLayout.addLayout(self.searchLayout)
         self.mainLayout.addWidget(self.ontoview)
         self.setTabOrder(self.search, self.ontoview)
         self.setContentsMargins(0, 0, 0, 0)
@@ -255,6 +303,8 @@ class OntologyExplorerWidget(QtWidgets.QWidget):
         connect(self.search.textChanged, self.doFilterItem)
         connect(self.search.returnPressed, self.onReturnPressed)
         connect(self.searchShortcut.activated, self.doFocusSearch)
+        connect(self.filterButton.clicked, self.onFilterButtonClicked)
+        connect(self.typeFilterButton.clicked, self.onTypeFilterButtonClicked)
         connect(self.sgnItemActivated, self.session.doFocusItem)
         connect(self.sgnItemDoubleClicked, self.session.doFocusItem)
         connect(self.sgnItemRightClicked, self.session.doFocusItem)
@@ -700,6 +750,79 @@ class OntologyExplorerWidget(QtWidgets.QWidget):
         """
         self.focusNextChild()
 
+    @QtCore.pyqtSlot()
+    def onFilterButtonClicked(self):
+        """
+        Executed when the filter button is clicked.
+        """
+        menu = QtWidgets.QMenu(self.filterButton)
+        
+        noFilterAction = menu.addAction('No Filter')
+        noFilterAction.triggered.connect(lambda: self.doFilterByAnnotations(AnnotationFilterType.NO_FILTER))
+        
+        missingLabelAction = menu.addAction('Missing Label')
+        missingLabelAction.triggered.connect(lambda: self.doFilterByAnnotations(AnnotationFilterType.MISSING_LABEL))
+        
+        missingCommentAction = menu.addAction('Missing Comment')
+        missingCommentAction.triggered.connect(lambda: self.doFilterByAnnotations(AnnotationFilterType.MISSING_COMMENT))
+        
+        missingTagAction = menu.addAction('Missing Tag')
+        missingTagAction.triggered.connect(lambda: self.doFilterByAnnotations(AnnotationFilterType.MISSING_TAG))
+        
+        menu.exec_(self.filterButton.mapToGlobal(QtCore.QPoint(0, self.filterButton.height())))
+
+    @QtCore.pyqtSlot(AnnotationFilterType)
+    def doFilterByAnnotations(self, filterType):
+        """
+        Apply annotation-based filter to the ontology explorer.
+        :type filterType: AnnotationFilterType
+        """
+        self.currentFilterType = filterType
+        self.proxy.setAnnotationFilterType(filterType)
+        self.proxy.invalidateFilter()
+        self.proxy.sort(0, QtCore.Qt.AscendingOrder)
+
+    @QtCore.pyqtSlot()
+    def onTypeFilterButtonClicked(self):
+        """
+        Executed when the type filter button is clicked.
+        """
+        menu = QtWidgets.QMenu(self.typeFilterButton)
+        
+        classesAction = menu.addAction('Classes')
+        classesAction.setCheckable(True)
+        classesAction.setChecked(self.entityTypeFilters[EntityTypeFilter.CLASSES])
+        classesAction.triggered.connect(lambda checked: self.doToggleEntityType(EntityTypeFilter.CLASSES, checked))
+        
+        objPropsAction = menu.addAction('Object Properties')
+        objPropsAction.setCheckable(True)
+        objPropsAction.setChecked(self.entityTypeFilters[EntityTypeFilter.OBJECT_PROPERTIES])
+        objPropsAction.triggered.connect(lambda checked: self.doToggleEntityType(EntityTypeFilter.OBJECT_PROPERTIES, checked))
+        
+        dataPropsAction = menu.addAction('Data Properties')
+        dataPropsAction.setCheckable(True)
+        dataPropsAction.setChecked(self.entityTypeFilters[EntityTypeFilter.DATA_PROPERTIES])
+        dataPropsAction.triggered.connect(lambda checked: self.doToggleEntityType(EntityTypeFilter.DATA_PROPERTIES, checked))
+        
+        individualsAction = menu.addAction('Individuals')
+        individualsAction.setCheckable(True)
+        individualsAction.setChecked(self.entityTypeFilters[EntityTypeFilter.INDIVIDUALS])
+        individualsAction.triggered.connect(lambda checked: self.doToggleEntityType(EntityTypeFilter.INDIVIDUALS, checked))
+        
+        menu.exec_(self.typeFilterButton.mapToGlobal(QtCore.QPoint(0, self.typeFilterButton.height())))
+
+    @QtCore.pyqtSlot(EntityTypeFilter, bool)
+    def doToggleEntityType(self, entityType, checked):
+        """
+        Toggle entity type filter.
+        :type entityType: EntityTypeFilter
+        :type checked: bool
+        """
+        self.entityTypeFilters[entityType] = checked
+        self.proxy.setEntityTypeFilters(self.entityTypeFilters)
+        self.proxy.invalidateFilter()
+        self.proxy.sort(0, QtCore.Qt.AscendingOrder)
+
     #############################################
     #   INTERFACE
     #################################
@@ -1059,6 +1182,13 @@ class OntologyExplorerFilterProxyModel(QtCore.QSortFilterProxyModel):
     """
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._annotationFilterType = AnnotationFilterType.NO_FILTER
+        self._entityTypeFilters = {
+            EntityTypeFilter.CLASSES: True,
+            EntityTypeFilter.OBJECT_PROPERTIES: True,
+            EntityTypeFilter.DATA_PROPERTIES: True,
+            EntityTypeFilter.INDIVIDUALS: True,
+        }
 
     #############################################
     #   PROPERTIES
@@ -1076,6 +1206,105 @@ class OntologyExplorerFilterProxyModel(QtCore.QSortFilterProxyModel):
     #   INTERFACE
     #################################
 
+    def setAnnotationFilterType(self, filterType):
+        """
+        Set the annotation filter type.
+        :type filterType: AnnotationFilterType
+        """
+        self._annotationFilterType = filterType
+
+    def setEntityTypeFilters(self, entityTypeFilters):
+        """
+        Set entity type filters.
+        :type entityTypeFilters: dict
+        """
+        self._entityTypeFilters = entityTypeFilters
+
+    def getEntityType(self, data):
+        """
+        Get the entity type for an IRI or list data.
+        If data is a list [iri, type_value], extract type from the value.
+        If data is an IRI, check the imported ontology.
+        :type data: IRI or list
+        :rtype: EntityTypeFilter or None
+        """
+        # If data is a list [iri, type_value], extract the type
+        if isinstance(data, list) and len(data) >= 2:
+            type_value = data[1]
+            # Map Item type values (integers) to EntityTypeFilter
+            # ConceptNode = 65537, RoleNode = 65539, AttributeNode = 65538, IndividualNode = 65541
+            if type_value == 65537:  # Item.ConceptNode.value
+                return EntityTypeFilter.CLASSES
+            elif type_value == 65539:  # Item.RoleNode.value
+                return EntityTypeFilter.OBJECT_PROPERTIES
+            elif type_value == 65538:  # Item.AttributeNode.value
+                return EntityTypeFilter.DATA_PROPERTIES
+            elif type_value == 65541:  # Item.IndividualNode.value
+                return EntityTypeFilter.INDIVIDUALS
+            return None
+        
+        # If data is an IRI, check the imported ontologies
+        if not isinstance(data, IRI):
+            return None
+        
+        # Check the imported ontologies to determine the type
+        for impOnt in self.project.importedOntologies:
+            if data in impOnt.classes:
+                return EntityTypeFilter.CLASSES
+            elif data in impOnt.objectProperties:
+                return EntityTypeFilter.OBJECT_PROPERTIES
+            elif data in impOnt.dataProperties:
+                return EntityTypeFilter.DATA_PROPERTIES
+            elif data in impOnt.individuals:
+                return EntityTypeFilter.INDIVIDUALS
+        
+        return None
+
+    def hasLabel(self, iri):
+        """
+        Check if an IRI has a label annotation.
+        :type iri: IRI
+        :rtype: bool
+        """
+        if not isinstance(iri, IRI):
+            return True
+        labelAnnotation = iri.getLabelAnnotationAssertion()
+        return labelAnnotation is not None
+
+    def hasComment(self, iri):
+        """
+        Check if an IRI has a comment annotation.
+        :type iri: IRI
+        :rtype: bool
+        """
+        if not isinstance(iri, IRI):
+            return True
+        if AnnotationAssertionProperty.Comment.value in iri._annotationAssertionsMap:
+            comments = iri._annotationAssertionsMap[AnnotationAssertionProperty.Comment.value]
+            return len(comments) > 0
+        return False
+
+    def hasTag(self, iri):
+        """
+        Check if an IRI has a tag.
+        :type iri: IRI
+        :rtype: bool
+        """
+        if not isinstance(iri, IRI):
+            return True
+        return iri.tag is not None
+
+    def hasIsDefinedBy(self, iri):
+        """
+        Check if an IRI has an isDefinedBy annotation.
+        :type iri: IRI
+        :rtype: bool
+        """
+        if not isinstance(iri, IRI):
+            return False
+        isDefinedByAnnotation = iri.getAnnotationAssertion(AnnotationAssertionProperty.IsDefinedBy.value)
+        return isDefinedByAnnotation is not None
+
     def filterAcceptsRow(self, sourceRow: int, sourceParent: QtCore.QModelIndex) -> bool:
         """
         Overrides filterAcceptsRow to include extra filtering conditions
@@ -1083,4 +1312,73 @@ class OntologyExplorerFilterProxyModel(QtCore.QSortFilterProxyModel):
         :type sourceParent: QModelIndex
         :rtype: bool
         """
-        return sourceParent.isValid() or super().filterAcceptsRow(sourceRow, sourceParent)
+        model = self.sourceModel()
+        index = model.index(sourceRow, 0, sourceParent)
+        item = model.itemFromIndex(index)
+        
+        if not item:
+            return False
+        
+        # If sourceParent is valid, this is a child node (node in a diagram)
+        # Show child nodes if annotation filter is not active or if parent passes filter
+        if sourceParent.isValid():
+            # Get the child's data which contains [iri, type]
+            childData = item.data(OntologyExplorerView.IRIRole)
+            
+            # Apply entity type filter using the child's data
+            if self._entityTypeFilters and not all(self._entityTypeFilters.values()):
+                entityType = self.getEntityType(childData)
+                if entityType and not self._entityTypeFilters.get(entityType, True):
+                    return False
+            
+            if self._annotationFilterType == AnnotationFilterType.NO_FILTER:
+                return True
+            
+            # For children, check if the parent (IRI) passes the filter
+            parentItem = model.itemFromIndex(sourceParent)
+            if parentItem:
+                parentData = parentItem.data(OntologyExplorerView.IRIRole)
+                if isinstance(parentData, IRI):
+                    # Show child if parent has isDefinedBy and matches the filter
+                    if self.hasIsDefinedBy(parentData):
+                        if self._annotationFilterType == AnnotationFilterType.MISSING_LABEL:
+                            return not self.hasLabel(parentData)
+                        elif self._annotationFilterType == AnnotationFilterType.MISSING_COMMENT:
+                            return not self.hasComment(parentData)
+                        elif self._annotationFilterType == AnnotationFilterType.MISSING_TAG:
+                            return not self.hasTag(parentData)
+            return False
+        
+        # sourceParent is not valid, this is a parent (IRI)
+        # Apply the standard text filter first
+        if not super().filterAcceptsRow(sourceRow, sourceParent):
+            return False
+        
+        data = item.data(OntologyExplorerView.IRIRole)
+        
+        # Only filter IRIs, not nodes or lists
+        if not isinstance(data, IRI):
+            return False
+        
+        # Check entity type filter
+        entityType = self.getEntityType(data)
+        if entityType and not self._entityTypeFilters.get(entityType, True):
+            return False
+        
+        # If no annotation filter is set, accept the row (entity type filter is applied above)
+        if self._annotationFilterType == AnnotationFilterType.NO_FILTER:
+            return True
+        
+        # Only show IRIs with isDefinedBy annotation when filtering
+        if not self.hasIsDefinedBy(data):
+            return False
+        
+        # Apply the specific annotation filter
+        if self._annotationFilterType == AnnotationFilterType.MISSING_LABEL:
+            return not self.hasLabel(data)
+        elif self._annotationFilterType == AnnotationFilterType.MISSING_COMMENT:
+            return not self.hasComment(data)
+        elif self._annotationFilterType == AnnotationFilterType.MISSING_TAG:
+            return not self.hasTag(data)
+        
+        return False
