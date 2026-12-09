@@ -51,6 +51,7 @@ from eddy.core.commands.iri import (
     CommandEdgeRemoveAnnotation,
     CommandIRIRefactor,
     CommandIRIRemoveAnnotationAssertion,
+    CommandIRIAddAnnotationAssertion,
     CommandIRISetTag,
 )
 from eddy.core.commands.nodes import (
@@ -72,6 +73,7 @@ from eddy.core.owl import (
     IRI,
     Literal,
     OWL2Datatype, AnnotationAssertionProperty,
+    AnnotationAssertion,
 )
 from eddy.ui.fields import (
     ComboBox,
@@ -570,6 +572,13 @@ class IriBuilderDialog(QtWidgets.QDialog, HasWidgetSystem):
                             objectName='checkbox_definedBy')
         self.addWidget(checkBox)
 
+        checkBoxRelationClass = QtWidgets.QLabel(self, objectName='checkbox_relationClass_label')
+        checkBoxRelationClass.setText('Relation Class')
+        self.addWidget(checkBoxRelationClass)
+        checkBox = CheckBox('', self, enabled=True, checked=False,
+                            objectName='checkbox_relationClass')
+        self.addWidget(checkBox)
+
         checkBoxLabel = QtWidgets.QLabel(self, objectName='checkBox_label_simplename')
         checkBoxLabel.setText('Derive rdfs:label from simple name')
         self.addWidget(checkBoxLabel)
@@ -633,6 +642,8 @@ class IriBuilderDialog(QtWidgets.QDialog, HasWidgetSystem):
         iriLabelLayout.addRow(self.widget('convert_snake'))
         iriLabelLayout.addRow(self.widget('convert_camel'))
         iriLabelLayout.addRow(self.widget('lang_combobox_label'), self.widget('lang_switch'))
+        iriLabelLayout.addRow(self.widget('checkbox_relationClass_label'), self.widget('checkbox_relationClass'))
+
 
         groupbox = QtWidgets.QGroupBox('', self, objectName='iri_label_group_widget')
         groupbox.setLayout(iriLabelLayout)
@@ -946,6 +957,30 @@ class IriBuilderDialog(QtWidgets.QDialog, HasWidgetSystem):
                         isDefinedByExplicitChecked=True,
                         labelLang=labelLang
                     )
+                    # Add Relation Class annotation if checkbox is checked
+                    if self.widget('checkbox_relationClass').isChecked():
+                        from eddy.core.owl import AnnotationAssertion, OWL2Datatype
+                        from eddy.core.commands.iri import CommandIRIAddAnnotationAssertion
+                        relation_class_iri_str = 'http://www.obdasystems.com/isRelationClass'
+                        # Try to get existing IRI from manager
+                        relation_class_iri = None
+                        if inputIri.manager:
+                            for existing_iri in inputIri.manager.iris:
+                                if str(existing_iri) == relation_class_iri_str:
+                                    relation_class_iri = existing_iri
+                                    break
+                        if not relation_class_iri:
+                            # Create new IRI if not found
+                            namespace = 'http://www.obdasystems.com/'
+                            suffix = 'isRelationClass'
+                            relation_class_iri = IRI(namespace, suffix)
+                            if inputIri.manager:
+                                relation_class_iri.manager = inputIri.manager
+                        # Create and add the annotation
+                        xsd_boolean = OWL2Datatype.boolean.value
+                        ann = AnnotationAssertion(inputIri, relation_class_iri, 'true', xsd_boolean)
+                        command = CommandIRIAddAnnotationAssertion(self.project, inputIri, ann)
+                        self.session.undostack.push(command)
                     newTag = self.widget('tag_switch').currentTag()
                     if _tagId(newTag) != inputIri.tag:
                         command = CommandIRISetTag(self.project, inputIri, newTag, inputIri.tag)
