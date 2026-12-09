@@ -1320,26 +1320,26 @@ class OntologyExplorerFilterProxyModel(QtCore.QSortFilterProxyModel):
             return False
         
         # If sourceParent is valid, this is a child node (node in a diagram)
-        # Show child nodes if annotation filter is not active or if parent passes filter
         if sourceParent.isValid():
             # Get the child's data which contains [iri, type]
             childData = item.data(OntologyExplorerView.IRIRole)
             
-            # Apply entity type filter using the child's data
+            # Always apply entity type filter using the child's data
             if self._entityTypeFilters and not all(self._entityTypeFilters.values()):
                 entityType = self.getEntityType(childData)
                 if entityType and not self._entityTypeFilters.get(entityType, True):
                     return False
             
+            # If no annotation filter is set, accept the row (entity type filter is applied above)
             if self._annotationFilterType == AnnotationFilterType.NO_FILTER:
                 return True
             
-            # For children, check if the parent (IRI) passes the filter
+            # For children with annotation filter, check if the parent (IRI) passes the filter
             parentItem = model.itemFromIndex(sourceParent)
             if parentItem:
                 parentData = parentItem.data(OntologyExplorerView.IRIRole)
                 if isinstance(parentData, IRI):
-                    # Show child if parent has isDefinedBy and matches the filter
+                    # Show child if parent has isDefinedBy and matches the annotation filter
                     if self.hasIsDefinedBy(parentData):
                         if self._annotationFilterType == AnnotationFilterType.MISSING_LABEL:
                             return not self.hasLabel(parentData)
@@ -1360,7 +1360,7 @@ class OntologyExplorerFilterProxyModel(QtCore.QSortFilterProxyModel):
         if not isinstance(data, IRI):
             return False
         
-        # Check entity type filter
+        # Always apply entity type filter to parent IRIs
         entityType = self.getEntityType(data)
         if entityType and not self._entityTypeFilters.get(entityType, True):
             return False
@@ -1369,7 +1369,7 @@ class OntologyExplorerFilterProxyModel(QtCore.QSortFilterProxyModel):
         if self._annotationFilterType == AnnotationFilterType.NO_FILTER:
             return True
         
-        # Only show IRIs with isDefinedBy annotation when filtering
+        # Only show IRIs with isDefinedBy annotation when annotation filtering is active
         if not self.hasIsDefinedBy(data):
             return False
         
