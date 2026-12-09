@@ -244,7 +244,7 @@ class OntologyExplorerWidget(QtWidgets.QWidget):
         self.filterButton.setFlat(True)
         
         self.typeFilterButton = QtWidgets.QPushButton(self)
-        self.typeFilterButton.setIcon(QtGui.QIcon(':/icons/18/ic_folder_open_black'))
+        self.typeFilterButton.setIcon(QtGui.QIcon(':/icons/18/ic_storage_black'))
         self.typeFilterButton.setFixedHeight(30)
         self.typeFilterButton.setFixedWidth(30)
         self.typeFilterButton.setToolTip('Filter entities by type')
@@ -1224,7 +1224,7 @@ class OntologyExplorerFilterProxyModel(QtCore.QSortFilterProxyModel):
         """
         Get the entity type for an IRI or list data.
         If data is a list [iri, type_value], extract type from the value.
-        If data is an IRI, check the imported ontology.
+        If data is an IRI, check both imported ontologies and the project's diagram nodes.
         :type data: IRI or list
         :rtype: EntityTypeFilter or None
         """
@@ -1243,11 +1243,11 @@ class OntologyExplorerFilterProxyModel(QtCore.QSortFilterProxyModel):
                 return EntityTypeFilter.INDIVIDUALS
             return None
         
-        # If data is an IRI, check the imported ontologies
+        # If data is an IRI, check both imported ontologies and the project's diagram nodes
         if not isinstance(data, IRI):
             return None
         
-        # Check the imported ontologies to determine the type
+        # Check the imported ontologies first
         for impOnt in self.project.importedOntologies:
             if data in impOnt.classes:
                 return EntityTypeFilter.CLASSES
@@ -1256,6 +1256,21 @@ class OntologyExplorerFilterProxyModel(QtCore.QSortFilterProxyModel):
             elif data in impOnt.dataProperties:
                 return EntityTypeFilter.DATA_PROPERTIES
             elif data in impOnt.individuals:
+                return EntityTypeFilter.INDIVIDUALS
+        
+        # Check the project's diagram nodes for local entities
+        # iriOccurrences returns all nodes with a given IRI
+        nodes = self.project.iriOccurrences(iri=data)
+        if nodes:
+            # Get the type from the first node found
+            node = next(iter(nodes))
+            if node.type() == Item.ConceptNode:
+                return EntityTypeFilter.CLASSES
+            elif node.type() == Item.RoleNode:
+                return EntityTypeFilter.OBJECT_PROPERTIES
+            elif node.type() == Item.AttributeNode:
+                return EntityTypeFilter.DATA_PROPERTIES
+            elif node.type() == Item.IndividualNode:
                 return EntityTypeFilter.INDIVIDUALS
         
         return None
