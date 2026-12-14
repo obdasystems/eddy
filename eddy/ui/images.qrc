@@ -13,8 +13,12 @@
   <file alias="ic_document_graphol@2x">../../resources/icons/18/ic_document_graphol_18dp_2x.png</file>
   <file alias="ic_document_owl">../../resources/icons/18/ic_document_owl_18dp_1x.png</file>
   <file alias="ic_document_owl@2x">../../resources/icons/18/ic_document_owl_18dp_2x.png</file>
+  <file alias="ic_dropdown_black">../../resources/icons/18/ic_dropdown_black_18dp_1x.png</file>
+  <file alias="ic_dropdown_black@2x">../../resources/icons/18/ic_dropdown_black_18dp_2x.png</file>
   <file alias="ic_explore_black">../../resources/icons/18/ic_explore_black_18dp_1x.png</file>
   <file alias="ic_explore_black@2x">../../resources/icons/18/ic_explore_black_18dp_2x.png</file>
+  <file alias="ic_filter_black">../../resources/icons/18/ic_filter_black_18dp_1x.png</file>
+  <file alias="ic_filter_black@2x">../../resources/icons/18/ic_filter_black_18dp_2x.png</file>
   <file alias="ic_folder_open_black">../../resources/icons/18/ic_folder_open_black_18dp_1x.png</file>
   <file alias="ic_folder_open_black@2x">../../resources/icons/18/ic_folder_open_black_18dp_2x.png</file>
   <file alias="ic_info_outline_black">../../resources/icons/18/ic_info_outline_black_18dp_1x.png</file>

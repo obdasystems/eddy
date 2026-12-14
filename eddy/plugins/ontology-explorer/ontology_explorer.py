@@ -60,6 +60,16 @@ from eddy.ui.fields import StringField
 from enum import Enum
 
 
+class PersistentMenu(QtWidgets.QMenu):
+    """A menu that stays open after clicking on an action."""
+    def mouseReleaseEvent(self, event):
+        action = self.activeAction()
+        if action and action.isEnabled():
+            action.trigger()
+        else:
+            super().mouseReleaseEvent(event)
+
+
 class AnnotationFilterType(Enum):
     """Enum for annotation filter types in ontology explorer"""
     NO_FILTER = 'no_filter'
@@ -237,14 +247,14 @@ class OntologyExplorerWidget(QtWidgets.QWidget):
         self.search.setFixedHeight(30)
         
         self.filterButton = QtWidgets.QPushButton(self)
-        self.filterButton.setIcon(QtGui.QIcon(':/icons/18/ic_settings_black'))
+        self.filterButton.setIcon(QtGui.QIcon(':/icons/18/ic_filter_black'))
         self.filterButton.setFixedHeight(30)
         self.filterButton.setFixedWidth(30)
         self.filterButton.setToolTip('Filter entities by missing annotations')
         self.filterButton.setFlat(True)
         
         self.typeFilterButton = QtWidgets.QPushButton(self)
-        self.typeFilterButton.setIcon(QtGui.QIcon(':/icons/18/ic_storage_black'))
+        self.typeFilterButton.setIcon(QtGui.QIcon(':/icons/18/ic_dropdown_black'))
         self.typeFilterButton.setFixedHeight(30)
         self.typeFilterButton.setFixedWidth(30)
         self.typeFilterButton.setToolTip('Filter entities by type')
@@ -755,7 +765,7 @@ class OntologyExplorerWidget(QtWidgets.QWidget):
         """
         Executed when the filter button is clicked.
         """
-        menu = QtWidgets.QMenu(self.filterButton)
+        menu = PersistentMenu(self.filterButton)
         
         noFilterAction = menu.addAction('No Filter')
         noFilterAction.triggered.connect(lambda: self.doFilterByAnnotations(AnnotationFilterType.NO_FILTER))
@@ -769,7 +779,7 @@ class OntologyExplorerWidget(QtWidgets.QWidget):
         missingTagAction = menu.addAction('Missing Tag')
         missingTagAction.triggered.connect(lambda: self.doFilterByAnnotations(AnnotationFilterType.MISSING_TAG))
         
-        menu.exec_(self.filterButton.mapToGlobal(QtCore.QPoint(0, self.filterButton.height())))
+        menu.popup(self.filterButton.mapToGlobal(QtCore.QPoint(0, self.filterButton.height())))
 
     @QtCore.pyqtSlot(AnnotationFilterType)
     def doFilterByAnnotations(self, filterType):
@@ -787,7 +797,7 @@ class OntologyExplorerWidget(QtWidgets.QWidget):
         """
         Executed when the type filter button is clicked.
         """
-        menu = QtWidgets.QMenu(self.typeFilterButton)
+        menu = PersistentMenu(self.typeFilterButton)
         
         classesAction = menu.addAction('Classes')
         classesAction.setCheckable(True)
@@ -809,7 +819,7 @@ class OntologyExplorerWidget(QtWidgets.QWidget):
         individualsAction.setChecked(self.entityTypeFilters[EntityTypeFilter.INDIVIDUALS])
         individualsAction.triggered.connect(lambda checked: self.doToggleEntityType(EntityTypeFilter.INDIVIDUALS, checked))
         
-        menu.exec_(self.typeFilterButton.mapToGlobal(QtCore.QPoint(0, self.typeFilterButton.height())))
+        menu.popup(self.typeFilterButton.mapToGlobal(QtCore.QPoint(0, self.typeFilterButton.height())))
 
     @QtCore.pyqtSlot(EntityTypeFilter, bool)
     def doToggleEntityType(self, entityType, checked):
